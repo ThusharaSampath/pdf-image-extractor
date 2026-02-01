@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Image Extractor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 20px;
+            color: #fff;
+        }
+
+        .upload-section {
+            text-align: center;
+            padding: 40px;
+            border: 2px dashed #444;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            background: #16213e;
+        }
+
+        .upload-section.hidden {
+            display: none;
+        }
+
+        .upload-btn {
+            background: #0f3460;
+            color: #fff;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background 0.3s;
+        }
+
+        .upload-btn:hover {
+            background: #1a5276;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .controls.hidden {
+            display: none;
+        }
+
+        .btn {
+            background: #0f3460;
+            color: #fff;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .btn:hover {
+            background: #1a5276;
+        }
+
+        .btn:disabled {
+            background: #333;
+            cursor: not-allowed;
+        }
+
+        .btn.active {
+            background: #e94560;
+        }
+
+        .page-info {
+            font-size: 16px;
+            color: #aaa;
+        }
+
+        .filename-input {
+            padding: 10px;
+            border: 1px solid #444;
+            border-radius: 5px;
+            background: #16213e;
+            color: #fff;
+            font-size: 14px;
+            width: 150px;
+        }
+
+        .canvas-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            overflow: auto;
+        }
+
+        .canvas-container.hidden {
+            display: none;
+        }
+
+        #canvas {
+            border: 2px solid #444;
+            border-radius: 5px;
+            cursor: crosshair;
+            background: #fff;
+        }
+
+        .instructions {
+            text-align: center;
+            color: #888;
+            margin-bottom: 20px;
+        }
+
+        .instructions.hidden {
+            display: none;
+        }
+
+        .status {
+            text-align: center;
+            padding: 10px;
+            color: #4ecca3;
+        }
+
+        .status.error {
+            color: #e94560;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .toolbar.hidden {
+            display: none;
+        }
+
+        .stroke-width {
+            width: 60px;
+            padding: 5px;
+            border-radius: 5px;
+            border: 1px solid #444;
+            background: #16213e;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PDF Image Extractor</h1>
+
+        <div class="upload-section" id="uploadSection">
+            <p style="margin-bottom: 20px; color: #888;">Upload a PDF to get started</p>
+            <input type="file" id="fileInput" accept=".pdf">
+            <button class="upload-btn" onclick="document.getElementById('fileInput').click()">
+                Choose PDF File
+            </button>
+        </div>
+
+        <div class="controls hidden" id="controls">
+            <button class="btn" id="prevBtn" onclick="changePage(-1)">← Previous</button>
+            <span class="page-info">Page <span id="currentPage">1</span> of <span id="totalPages">1</span></span>
+            <button class="btn" id="nextBtn" onclick="changePage(1)">Next →</button>
+            <span style="color: #666;">|</span>
+            <input type="text" class="filename-input" id="filename" placeholder="Filename">
+            <button class="btn" id="clearBtn" onclick="clearSelection()">Clear</button>
+            <button class="btn" id="downloadBtn" onclick="downloadSelection()" disabled>Download</button>
+            <span style="color: #666;">|</span>
+            <button class="btn" onclick="document.getElementById('fileInput').click()">Upload New PDF</button>
+        </div>
+
+        <div class="toolbar hidden" id="toolbar">
+            <span style="color: #888;">Stroke:</span>
+            <select class="stroke-width" id="strokeWidth" onchange="updateStroke()">
+                <option value="2">Thin</option>
+                <option value="4" selected>Medium</option>
+                <option value="6">Thick</option>
+            </select>
+            <span style="color: #666; margin: 0 10px;">|</span>
+            <span style="color: #888;">Quality:</span>
+            <select class="stroke-width" id="quality" style="width: 90px;">
+                <option value="medium">Medium</option>
+                <option value="high" selected>High</option>
+                <option value="max">Max</option>
+            </select>
+        </div>
+
+        <p class="instructions hidden" id="instructions">
+            Click and drag to draw around the images you want to extract. Release mouse to complete. The shape will auto-close.
+        </p>
+
+        <div class="canvas-container hidden" id="canvasContainer">
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="status" id="status"></div>
+    </div>
+
+    <script>
+        let canvas, ctx;
+        let isDrawing = false;
+        let points = [];
+        let currentPage = 1;
+        let totalPages = 0;
+        let pageImage = null;
+        let scale = 1;
+        let selectionComplete = false;
+
+        // Initialize
+        document.getElementById('fileInput').addEventListener('change', handleFileUpload);
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('pdf', file);
+
+            setStatus('Uploading PDF...');
+
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.error) {
+                    setStatus('Error: ' + data.error, true);
+                    return;
+                }
+
+                totalPages = data.pageCount;
+                currentPage = 1;
+
+                document.getElementById('totalPages').textContent = totalPages;
+                document.getElementById('uploadSection').classList.add('hidden');
+                document.getElementById('controls').classList.remove('hidden');
+                document.getElementById('toolbar').classList.remove('hidden');
+                document.getElementById('instructions').classList.remove('hidden');
+                document.getElementById('canvasContainer').classList.remove('hidden');
+
+                // Set default filename from PDF name
+                const baseName = data.filename.replace('.pdf', '').replace('.PDF', '');
+                document.getElementById('filename').value = baseName + '_p1';
+
+                initCanvas();
+                loadPage(currentPage);
+            })
+            .catch(err => {
+                setStatus('Upload failed: ' + err.message, true);
+            });
+        }
+
+        function initCanvas() {
+            canvas = document.getElementById('canvas');
+            ctx = canvas.getContext('2d');
+
+            canvas.addEventListener('mousedown', startDrawing);
+            canvas.addEventListener('mousemove', draw);
+            canvas.addEventListener('mouseup', stopDrawing);
+            canvas.addEventListener('mouseleave', handleMouseLeave);
+
+            // Touch support
+            canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+            canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+            canvas.addEventListener('touchend', stopDrawing);
+        }
+
+        function handleTouchStart(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const mouseEvent = {
+                offsetX: touch.clientX - rect.left,
+                offsetY: touch.clientY - rect.top
+            };
+            startDrawing(mouseEvent);
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const mouseEvent = {
+                offsetX: touch.clientX - rect.left,
+                offsetY: touch.clientY - rect.top
+            };
+            draw(mouseEvent);
+        }
+
+        function handleMouseLeave(e) {
+            // If drawing and mouse leaves canvas, close the shape
+            if (isDrawing && points.length > 2) {
+                stopDrawing();
+            }
+        }
+
+        function loadPage(pageNum) {
+            setStatus('Loading page ' + pageNum + '...');
+
+            const img = new Image();
+            img.onload = function() {
+                pageImage = img;
+
+                // Scale to fit screen width while maintaining aspect ratio
+                const maxWidth = Math.min(window.innerWidth - 60, 1200);
+                scale = maxWidth / img.width;
+
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+
+                redrawCanvas();
+                setStatus('Page ' + pageNum + ' loaded. Click and drag to select area.');
+                document.getElementById('currentPage').textContent = pageNum;
+
+                // Update filename
+                const baseName = document.getElementById('filename').value.replace(/_p\d+.*$/, '');
+                document.getElementById('filename').value = baseName + '_p' + pageNum;
+            };
+            img.onerror = function() {
+                setStatus('Failed to load page ' + pageNum, true);
+            };
+            img.src = '/page/' + pageNum + '?t=' + Date.now();
+        }
+
+        function redrawCanvas() {
+            if (!pageImage) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(pageImage, 0, 0, canvas.width, canvas.height);
+
+            // Draw selection path
+            if (points.length > 0) {
+                ctx.beginPath();
+                ctx.moveTo(points[0].x, points[0].y);
+
+                for (let i = 1; i < points.length; i++) {
+                    ctx.lineTo(points[i].x, points[i].y);
+                }
+
+                // Always close the path visually
+                if (selectionComplete || points.length > 2) {
+                    ctx.closePath();
+                }
+
+                ctx.strokeStyle = '#e94560';
+                ctx.lineWidth = parseInt(document.getElementById('strokeWidth').value);
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+
+                // Fill with semi-transparent color
+                if (points.length > 2) {
+                    ctx.fillStyle = 'rgba(233, 69, 96, 0.2)';
+                    ctx.fill();
+                }
+
+                // Draw start point indicator while drawing
+                if (isDrawing && points.length > 0) {
+                    ctx.beginPath();
+                    ctx.arc(points[0].x, points[0].y, 8, 0, Math.PI * 2);
+                    ctx.fillStyle = '#4ecca3';
+                    ctx.fill();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function startDrawing(e) {
+            // Clear previous selection when starting new
+            points = [];
+            selectionComplete = false;
+            isDrawing = true;
+            document.getElementById('downloadBtn').disabled = true;
+
+            const x = e.offsetX;
+            const y = e.offsetY;
+            points.push({ x, y });
+
+            canvas.style.cursor = 'crosshair';
+            setStatus('Drawing... Release mouse to complete selection.');
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+
+            const x = e.offsetX;
+            const y = e.offsetY;
+
+            // Only add point if it's far enough from last point (reduces noise)
+            const lastPoint = points[points.length - 1];
+            const dist = Math.sqrt(Math.pow(x - lastPoint.x, 2) + Math.pow(y - lastPoint.y, 2));
+
+            if (dist > 3) {
+                points.push({ x, y });
+                redrawCanvas();
+            }
+        }
+
+        function stopDrawing() {
+            if (!isDrawing) return;
+
+            isDrawing = false;
+            canvas.style.cursor = 'crosshair';
+
+            if (points.length > 2) {
+                // Close the path by adding start point
+                selectionComplete = true;
+                redrawCanvas();
+                document.getElementById('downloadBtn').disabled = false;
+                setStatus('Selection complete! Enter filename and click Download.');
+            } else {
+                setStatus('Selection too small. Please draw a larger area.', true);
+                points = [];
+                redrawCanvas();
+            }
+        }
+
+        function clearSelection() {
+            points = [];
+            selectionComplete = false;
+            redrawCanvas();
+            document.getElementById('downloadBtn').disabled = true;
+            setStatus('Selection cleared. Click and drag to select area.');
+        }
+
+        function downloadSelection() {
+            if (points.length < 3) {
+                setStatus('Please draw a selection first.', true);
+                return;
+            }
+
+            const filename = document.getElementById('filename').value || 'extracted';
+            const quality = document.getElementById('quality').value;
+
+            setStatus('Extracting selection at ' + quality + ' quality...');
+            document.getElementById('downloadBtn').disabled = true;
+
+            // Send closed polygon (add first point at end to close)
+            const closedPoints = [...points];
+            if (points.length > 0) {
+                closedPoints.push({ x: points[0].x, y: points[0].y });
+            }
+
+            fetch('/extract', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    pageNum: currentPage,
+                    points: closedPoints,
+                    scale: scale,
+                    filename: filename,
+                    quality: quality
+                })
+            })
+            .then(res => {
+                if (!res.ok) {
+                    return res.json().then(data => {
+                        throw new Error(data.error || 'Extraction failed');
+                    });
+                }
+                return res.blob();
+            })
+            .then(blob => {
+                // Download the image
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename + '.jpg';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                setStatus('Downloaded: ' + filename + '.jpg - Draw another selection or go to next page.');
+
+                // Clear selection after download
+                clearSelection();
+            })
+            .catch(err => {
+                setStatus('Error: ' + err.message, true);
+                document.getElementById('downloadBtn').disabled = false;
+            });
+        }
+
+        function changePage(delta) {
+            const newPage = currentPage + delta;
+            if (newPage < 1 || newPage > totalPages) return;
+
+            currentPage = newPage;
+            points = [];
+            selectionComplete = false;
+            document.getElementById('downloadBtn').disabled = true;
+            loadPage(currentPage);
+
+            // Update button states
+            document.getElementById('prevBtn').disabled = currentPage === 1;
+            document.getElementById('nextBtn').disabled = currentPage === totalPages;
+        }
+
+        function updateStroke() {
+            redrawCanvas();
+        }
+
+        function setStatus(msg, isError = false) {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = msg;
+            statusEl.classList.toggle('error', isError);
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'ArrowLeft') {
+                changePage(-1);
+            } else if (e.key === 'ArrowRight') {
+                changePage(1);
+            } else if (e.key === 'Escape') {
+                clearSelection();
+            } else if (e.key === 'Enter' && !document.getElementById('downloadBtn').disabled) {
+                downloadSelection();
+            }
+        });
+    </script>
+</body>
+</html>
